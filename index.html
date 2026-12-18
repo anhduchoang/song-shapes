@@ -128,6 +128,7 @@ nav .sp{flex:1}
     <label class="btn">Open audio<input type="file" id="fileIn" accept="audio/*,video/*,.mp3,.m4a,.wav,.aac,.ogg,.flac,.mp4"></label>
     <button id="bPause" type="button" disabled>Pause</button>
     <span class="sp"></span>
+    <button id="bSaveSnd" type="button" hidden>Save sound</button>
     <button id="bShot" type="button">Picture</button>
     <button id="bRec" type="button" class="wide">Record clip</button>
     <button id="bClear" type="button" class="wide">Clear</button>
@@ -581,6 +582,40 @@ c3.addEventListener('wheel', e => { e.preventDefault(); zoom = clamp(zoom * Math
 let ctx = null, analyser = null, recDest = null;
 let mode = 'idle';            // idle | demo | file | mic
 let micStream = null, micNode = null;
+// microphone take, kept in memory only so it can be replayed (nothing is uploaded)
+let micTap = null, micMute = null, micChunks = [], micLen = 0, micBuf = null;
+const MIC_MAX_SEC = 300;
+function startMicTake() {
+  micChunks = []; micLen = 0;
+  if (!ctx.createScriptProcessor) return;
+  micTap = ctx.createScriptProcessor(4096, 1, 1);
+  micMute = ctx.createGain(); micMute.gain.value = 0;
+  micTap.onaudioprocess = e => {
+    if (mode !== 'mic' || !playing) return;
+    const d = new Float32Array(e.inputBuffer.getChannelData(0));
+    micChunks.push(d); micLen += d.length;
+    while (micLen > MIC_MAX_SEC * ctx.sampleRate && micChunks.length > 1) micLen -= micChunks.shift().length;
+  };
+  micNode.connect(micTap); micTap.connect(micMute); micMute.connect(ctx.destination);
+}
+function endMicTake() {
+  if (micTap) { micTap.onaudioprocess = null; try { micTap.disconnect(); } catch (e) {} try { micMute.disconnect(); } catch (e) {} micTap = micMute = null; }
+  if (micLen < ctx.sampleRate * 0.3) { micChunks = []; micLen = 0; return null; }
+  const b = ctx.createBuffer(1, micLen, ctx.sampleRate), d = b.getChannelData(0);
+  let o = 0; for (const c of micChunks) { d.set(c, o); o += c.length; }
+  micChunks = []; micLen = 0;
+  return b;
+}
+function wavBlob(b) {
+  const d = b.getChannelData(0), n = d.length, sr = b.sampleRate;
+  const ab = new ArrayBuffer(44 + n * 2), v = new DataView(ab);
+  const w = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) { const x = Math.max(-1, Math.min(1, d[i])); v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true); }
+  return new Blob([ab], { type: 'audio/wav' });
+}
 let buf = null, srcNode = null, startAt = 0, offset = 0, playing = false, bufName = '';
 let demoBuf = null;
 const tbuf = new Float32Array(N);
@@ -603,6 +638,7 @@ async function ensureCtx() {
 }
 function stopAll() {
   if (srcNode) { try { srcNode.onended = null; srcNode.stop(); } catch (e) {} try { srcNode.disconnect(); } catch (e) {} srcNode = null; }
+  if (micTap) { micTap.onaudioprocess = null; try { micTap.disconnect(); } catch (e) {} try { micMute.disconnect(); } catch (e) {} micTap = micMute = null; micChunks = []; micLen = 0; }
   if (micNode) { try { micNode.disconnect(); } catch (e) {} micNode = null; }
   if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
   playing = false; mode = 'idle';
@@ -616,7 +652,7 @@ function playBuffer(from) {
   offset = clamp(from, 0, buf.duration - 0.01);
   startAt = ctx.currentTime - offset; srcNode.start(0, offset); playing = true;
   $('bPause').disabled = false; $('bPause').textContent = 'Pause';
-  srcNode.onended = () => { if (!playing) return; playing = false; offset = 0; $('bPause').textContent = 'Play again'; $('bDemo').classList.remove('on'); setStatus(`Finished <b>${esc(bufName)}</b>. Drag the shape to look around.`); };
+  srcNode.onended = () => { if (!playing) return; playing = false; offset = 0; $('bPause').textContent = mode === 'rec' ? 'Replay' : 'Play again'; $('bDemo').classList.remove('on'); setStatus(`Finished <b>${esc(bufName)}</b>. Drag the shape to look around.`); };
 }
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -630,7 +666,14 @@ $('bDemo').onclick = async () => {
   setStatus('Playing the <b>demo song</b> (made in the browser, thrush-like)');
 };
 $('bMic').onclick = async () => {
-  if (mode === 'mic') { stopAll(); audioSession('playback'); setStatus('Microphone off.'); return; }
+  if (mode === 'mic') {
+    const take = endMicTake(); stopAll(); audioSession('playback');
+    if (!take) { setStatus('Microphone off.'); return; }
+    micBuf = buf = take; bufName = 'microphone recording'; mode = 'rec'; offset = 0;
+    $('bPause').disabled = false; $('bPause').textContent = 'Replay'; $('bSaveSnd').hidden = false;
+    setStatus(`Microphone off. Press <b>Replay</b> to hear the last ${fmt(take.duration)} again.`);
+    return;
+  }
   await ensureCtx(); stopAll();
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('This browser view has no microphone access. Open a recording or play the demo instead.'); return; }
   audioSession('play-and-record');
@@ -641,10 +684,10 @@ $('bMic').onclick = async () => {
     setStatus('Microphone unavailable in this view.'); return;
   }
   micNode = ctx.createMediaStreamSource(micStream); micNode.connect(analyser); if (recDest) micNode.connect(recDest);
-  mode = 'mic'; playing = true; clearAll(); noiseFloor = -60;
+  mode = 'mic'; playing = true; clearAll(); noiseFloor = -60; startMicTake();
   $('bMic').classList.add('on'); $('bPause').disabled = false;
   if (!$('capIn').value || $('capIn').value === 'Song thrush, demo') { $('capIn').value = 'Live'; $('caption').textContent = 'Live'; }
-  setStatus('<b>Listening</b> to the microphone. Tap Microphone again to stop.');
+  setStatus('<b>Listening</b> to the microphone. Tap Microphone again to stop, then Replay to hear it.');
 };
 $('fileIn').addEventListener('click', () => { ensureCtx(); });
 $('fileIn').onchange = async e => {
@@ -817,6 +860,7 @@ async function saveFile(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 const stamp = () => { const d = new Date(); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
+$('bSaveSnd').onclick = () => { if (micBuf) saveFile(wavBlob(micBuf), `song-shapes-mic-${stamp()}.wav`); else toast('Use the microphone first, then save the sound.'); };
 $('bShot').onclick = () => {
   const cv = composeFrame();
   cv.toBlob(b => { if (b) saveFile(b, `song-shape-${stamp()}.png`); else toast('Could not make the picture.'); }, 'image/png');

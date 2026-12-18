@@ -31,6 +31,10 @@ no libraries; the only outside request is the Jost font from Google Fonts, with 
 - **Open audio**: MP3, M4A, WAV, AAC and most formats the browser can decode, including the sound
   of a video file.
 
+## Replaying the microphone
+
+While the microphone is on, Song shapes keeps the sound in the browser's memory (up to the last 5 minutes; nothing is uploaded). Tap Microphone again to stop, then tap Replay to hear it and watch the shape draw again in step with the sound. Save sound downloads that take as a WAV file.
+
 ## Saving
 
 - **Picture**: PNG of the 3D view, caption and both strips.
