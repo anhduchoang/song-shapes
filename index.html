@@ -59,7 +59,8 @@ nav .sp{flex:1}
 #settings input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
 #settings p{font-size:13px;color:var(--dim);margin:10px 0 0}
 #toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(20,21,26,.95);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:15px;max-width:calc(100% - 32px);display:none;z-index:6;text-align:center}
-@media(max-width:560px){h1{font-size:19px}nav{gap:6px;padding:6px 10px 8px}button,.btn{padding:0 10px;font-size:15px}#panels{padding:6px 10px}header{padding:8px 12px 4px}.wide{display:none}}
+@media(max-width:560px){h1{font-size:19px}h1 small{font-size:12px}nav{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:6px;padding:6px 10px 8px}nav .sp{display:none}nav button,nav .btn{min-height:40px;justify-content:center;padding:0 6px;font-size:15px;white-space:nowrap}#panels{padding:6px 10px;height:clamp(90px,15vh,160px)}header{padding:8px 12px 4px}#stage{min-height:140px}}
+@media(max-height:500px) and (orientation:landscape){nav{display:flex;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;gap:6px;padding:4px 10px 6px}nav::-webkit-scrollbar{display:none}nav .sp{display:none}nav button,nav .btn{flex:none;min-height:38px;padding:0 10px;font-size:15px;white-space:nowrap}#panels{height:72px;padding:4px 10px}header{padding:4px 12px 2px}h1{font-size:18px}#stage{min-height:120px}}
 @media(prefers-reduced-motion:reduce){#c3d{transition:none}}
 </style>
 </head>
@@ -900,8 +901,15 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && ct
 // ---------- installable web app ----------
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('bInstall').hidden = false; });
-$('bInstall').onclick = async () => { if (!installEvt) return; installEvt.prompt(); try { await installEvt.userChoice; } catch (e) {} installEvt = null; $('bInstall').hidden = true; };
 window.addEventListener('appinstalled', () => { $('bInstall').hidden = true; toast('Song shapes is installed.'); });
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const asApp = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+let inFrame = true; try { inFrame = window.top !== window; } catch (e) {}
+if (isIOS && !asApp && !inFrame) $('bInstall').hidden = false;
+$('bInstall').onclick = async () => {
+  if (installEvt) { const e = installEvt; installEvt = null; e.prompt(); try { await e.userChoice; } catch (x) {} $('bInstall').hidden = true; return; }
+  toast('To add Song shapes to your Home Screen: tap the Share button in Safari, then Add to Home Screen.', 9000);
+};
 try {
   if ('serviceWorker' in navigator && window.top === window && (location.protocol === 'https:' || location.hostname === 'localhost'))
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
