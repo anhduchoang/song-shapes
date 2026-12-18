@@ -68,6 +68,12 @@ loudness (RMS in dB), dominant pitch (spectral peak with parabolic interpolation
 A point is drawn when the band level is a set number of dB (the sensitivity) above a noise floor
 that the app tracks on its own, so steady background noise is ignored.
 
+## Use it as an app
+
+Song shapes is an installable web app. On iPhone, open the GitHub Pages link in Safari, tap Share, then Add to Home Screen. It then opens full screen from its own icon and works without a connection. On Android or a computer, Chrome shows an Install app button in the toolbar.
+
+Files: `manifest.webmanifest` (name, icons, colors), `sw.js` (saves the app for offline use) and `icons/`.
+
 ## Credit
 
 Song shapes was created by AlbusDHoang. Copyright © 2026 AlbusDHoang. All rights reserved.

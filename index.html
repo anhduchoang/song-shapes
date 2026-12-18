@@ -7,6 +7,14 @@
 <meta name="claude:search" content="Song shapes by AlbusDHoang: a sound visualizer that turns bird song, voice or music into a slowly turning 3D cloud of points, one point per moment of sound, placed by pitch and how fast the pitch moves and colored by spectral centroid. Below it, a scrolling spectrogram with a centroid line and a scrolling chromagram. Listen live from a microphone, open an audio file or play the built-in demo song, then save a picture or a short video clip.">
 <meta name="theme-color" content="#16171b">
 <meta name="author" content="AlbusDHoang">
+<meta name="application-name" content="Song shapes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Song shapes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
@@ -37,6 +45,7 @@ button:focus-visible,.btn:focus-within,select:focus-visible,input:focus-visible{
 button.on{background:var(--acc);border-color:var(--acc);color:#fff}
 button.rec{border-color:var(--acc);color:#ffb3ad}
 button[disabled]{opacity:.45;cursor:default}
+[hidden]{display:none!important}
 .btn{display:inline-flex;align-items:center;position:relative;overflow:hidden}
 .btn input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:0}
 nav .sp{flex:1}
@@ -105,6 +114,7 @@ nav .sp{flex:1}
       <label class="ck"><input type="checkbox" id="box" checked> Show box and axis names</label>
       <button id="closeSet" type="button" style="width:100%;margin-top:6px">Done</button>
       <p>Song shapes by AlbusDHoang.</p>
+      <p>To keep it as an app on iPhone, open it in Safari, tap Share, then Add to Home Screen. It then opens full screen and works without a connection.</p>
       <p>Each point is about 16 ms of sound. Its size is loudness and its color is the spectral centroid, the "center of brightness" of the sound. New sounds light up with a halo, then fade to a soft glow. Higher sensitivity draws quieter sounds.</p>
     </div>
   </div>
@@ -121,6 +131,7 @@ nav .sp{flex:1}
     <button id="bShot" type="button">Picture</button>
     <button id="bRec" type="button" class="wide">Record clip</button>
     <button id="bClear" type="button" class="wide">Clear</button>
+    <button id="bInstall" type="button" hidden>Install app</button>
     <button id="bSet" type="button" aria-expanded="false">Settings</button>
   </nav>
 </div>
@@ -842,6 +853,15 @@ size3d(); sizePanels();
 preload().then(() => { if (mode === 'idle') setStatus('Demo shape ready. Press <b>Play demo</b> to hear it, or try your own sound.'); });
 requestAnimationFrame(loop);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && ctx.state !== 'running' && (playing || mode === 'mic')) ctx.resume().catch(() => {}); });
+// ---------- installable web app ----------
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('bInstall').hidden = false; });
+$('bInstall').onclick = async () => { if (!installEvt) return; installEvt.prompt(); try { await installEvt.userChoice; } catch (e) {} installEvt = null; $('bInstall').hidden = true; };
+window.addEventListener('appinstalled', () => { $('bInstall').hidden = true; toast('Song shapes is installed.'); });
+try {
+  if ('serviceWorker' in navigator && window.top === window && (location.protocol === 'https:' || location.hostname === 'localhost'))
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+} catch (e) {}
 }
 </script>
 </body>
