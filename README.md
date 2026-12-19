@@ -80,4 +80,7 @@ Files: `manifest.webmanifest` (name, icons, colors), `sw.js` (saves the app for 
 
 ## Credit
 
+Every view, picture and clip carries the watermark "Song shapes by A.D. Hoang" in the bottom-left corner.
+
+
 Song shapes was created by AlbusDHoang. Copyright © 2026 AlbusDHoang. All rights reserved.

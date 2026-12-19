@@ -32,7 +32,7 @@ h1 small{font-size:14px;color:var(--dim);font-weight:400;margin-left:6px}
 #stage{position:relative;flex:1 1 auto;min-height:160px}
 #c3d{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block}
 #c3d:active{cursor:grabbing}
-#caption{position:absolute;left:0;right:0;bottom:6px;text-align:center;font-weight:300;font-size:clamp(28px,6vw,52px);line-height:1.05;pointer-events:none;color:#f4f5f7;text-shadow:0 2px 14px rgba(0,0,0,.45);padding:0 16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#caption{position:absolute;left:0;right:0;bottom:28px;text-align:center;font-weight:300;font-size:clamp(28px,6vw,52px);line-height:1.05;pointer-events:none;color:#f4f5f7;text-shadow:0 2px 14px rgba(0,0,0,.45);padding:0 16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #hint{position:absolute;top:10px;right:16px;color:var(--dim);font-size:13px;pointer-events:none;text-align:right}
 #panels{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:6px 16px;height:clamp(110px,20vh,200px);flex:none;overflow:hidden;background:#121317;border-top:1px solid var(--line)}
 .pn{position:relative;display:flex;flex-direction:column;min-height:0;overflow:hidden}
@@ -559,6 +559,10 @@ function draw3d(now) {
     g.fillText(hz ? (hz / 1000) + ' kHz' : '0', bx + bw + 5 * DPR, y);
   }
   g.save(); g.translate(bx - 6 * DPR, by + bh / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText('spectral centroid', 0, 0); g.restore();
+  // copyright watermark, bottom left (also lands in pictures and clips)
+  g.font = `${Math.round(clamp(W3 / DPR * 0.03, 11, 14) * DPR)}px Jost, system-ui, sans-serif`;
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = 'rgba(235,238,245,.72)';
+  g.fillText('Song shapes by A.D. Hoang', 12 * DPR, H3 - 9 * DPR);
 }
 
 // ---------- interaction ----------
@@ -633,6 +637,8 @@ async function ensureCtx() {
     analyser = ctx.createAnalyser(); analyser.fftSize = N; analyser.smoothingTimeConstant = 0;
     if (ctx.createMediaStreamDestination) recDest = ctx.createMediaStreamDestination();
     sampleRate = ctx.sampleRate; buildBins();
+    // iPhone can pause ("interrupt") audio when the mic or a call takes over; start again when we need it
+    ctx.onstatechange = () => { if (ctx.state !== 'running' && ctx.state !== 'closed' && (mode === 'mic' || playing)) ctx.resume().catch(() => {}); };
   }
   if (ctx.state !== 'running') { try { await ctx.resume(); } catch (e) {} }
   return ctx;
@@ -675,21 +681,60 @@ $('bMic').onclick = async () => {
     setStatus(`Microphone off. Press <b>Replay</b> to hear the last ${fmt(take.duration)} again.`);
     return;
   }
+  // Wake the audio engine inside this tap (iPhone only allows it here), then ask for the mic.
   await ensureCtx(); stopAll();
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('This browser view has no microphone access. Open a recording or play the demo instead.'); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    toast(window.isSecureContext === false ? 'The microphone needs a secure (https) page.' : 'This browser view has no microphone access. Open a recording or play the demo instead.', 7000); return;
+  }
   audioSession('play-and-record');
+  setStatus('Asking for the <b>microphone</b>…');
   try {
     micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
   } catch (err) {
-    toast(err && err.name === 'NotAllowedError' ? 'The microphone is blocked here. Allow it in your browser settings, or open a recording instead.' : 'The microphone could not start here. Open a recording or play the demo instead.', 6500);
-    setStatus('Microphone unavailable in this view.'); return;
+    // some phones refuse the "raw" settings; try again with the defaults
+    if (err && (err.name === 'OverconstrainedError' || err.name === 'TypeError')) {
+      try { micStream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e2) { err = e2; }
+    }
+    if (!micStream) {
+      const why = err && err.name === 'NotAllowedError' ? 'The microphone is blocked. On iPhone: Settings > Safari > Microphone > Allow, or tap aA in the address bar > Website Settings > Microphone.'
+        : err && err.name === 'NotFoundError' ? 'No microphone was found.'
+        : err && err.name === 'NotReadableError' ? 'Another app is using the microphone. Close it and try again.'
+        : `The microphone could not start (${esc(err && (err.name || err.message) || 'unknown error')}).`;
+      audioSession('playback'); toast(why, 9000); setStatus('Microphone unavailable.'); return;
+    }
   }
+  // iPhone often pauses the audio engine when the mic switches on; start it again.
+  if (ctx.state !== 'running') { try { await ctx.resume(); } catch (e) {} }
   micNode = ctx.createMediaStreamSource(micStream); micNode.connect(analyser); if (recDest) micNode.connect(recDest);
   mode = 'mic'; playing = true; clearAll(); noiseFloor = -60; startMicTake();
   $('bMic').classList.add('on'); $('bPause').disabled = false;
   if (!$('capIn').value || $('capIn').value === 'Song thrush, demo') { $('capIn').value = 'Live'; $('caption').textContent = 'Live'; }
   setStatus('<b>Listening</b> to the microphone. Tap Microphone again to stop, then Replay to hear it.');
+  micStream.getAudioTracks().forEach(t => { t.onended = () => { if (mode === 'mic') { toast('The microphone was switched off by the phone (a call or another app may have taken it).', 7000); $('bMic').onclick(); } }; });
+  setTimeout(checkMicSignal, 1800, micStream, 0);
 };
+function micLevel() {
+  const a = new Float32Array(analyser.fftSize);
+  if (analyser.getFloatTimeDomainData) analyser.getFloatTimeDomainData(a);
+  else { const b = new Uint8Array(analyser.fftSize); analyser.getByteTimeDomainData(b); for (let i = 0; i < b.length; i++) a[i] = (b[i] - 128) / 128; }
+  let m = 0; for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i])); return m;
+}
+async function checkMicSignal(stream, tries) {
+  if (mode !== 'mic' || micStream !== stream) return;
+  if (micLevel() > 1e-5) return; // sound is coming through
+  if (ctx.state !== 'running') { try { await ctx.resume(); } catch (e) {} }
+  if (tries === 0) {
+    // reconnect the mic to the analyser once; this fixes the silent-stream case on some iPhones
+    try { micNode.disconnect(); } catch (e) {}
+    micNode = ctx.createMediaStreamSource(stream); micNode.connect(analyser); if (recDest) micNode.connect(recDest);
+    if (micTap) micNode.connect(micTap);
+    setTimeout(checkMicSignal, 1500, stream, 1); return;
+  }
+  toast(`The microphone is on but no sound is reaching the app (audio state: ${ctx.state}). Tap Microphone twice to restart it, or close other apps using the mic.`, 9000);
+}
+if (typeof AudioContext !== 'undefined' || typeof webkitAudioContext !== 'undefined') {
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && mode === 'mic' && micStream) setTimeout(checkMicSignal, 800, micStream, 0); });
+}
 $('fileIn').addEventListener('click', () => { ensureCtx(); });
 $('fileIn').onchange = async e => {
   const file = e.target.files && e.target.files[0]; e.target.value = '';
@@ -838,11 +883,9 @@ function composeFrame() {
     g.font = `300 ${Math.round(clamp(c3.width / DPR * 0.06, 28, 52) * DPR)}px Jost, system-ui, sans-serif`;
     g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = '#f4f5f7';
     g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 14 * DPR;
-    g.fillText(cap, w / 2, c3.height - 14 * DPR, w - 32 * DPR);
+    g.fillText(cap, w / 2, c3.height - 36 * DPR, w - 32 * DPR);
     g.shadowBlur = 0; g.textAlign = 'start';
   }
-  g.font = `${12 * DPR}px Jost, system-ui, sans-serif`; g.fillStyle = 'rgba(235,238,245,.7)'; g.textAlign = 'right'; g.textBaseline = 'top';
-  g.fillText('Song shapes · AlbusDHoang', w - 14 * DPR, 12 * DPR); g.textAlign = 'start';
   g.fillStyle = '#121317'; g.fillRect(0, c3.height, w, ph);
   const half = (w - pad * 3) / 2;
   g.drawImage(cSpec, pad, c3.height + pad, half, cSpec.height);
