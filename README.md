@@ -89,6 +89,8 @@ Song shapes is a plain web page: all sound analysis and drawing happen in your b
 ## Credit
 
 Every view, picture and clip carries the watermark "Song shapes by A.D. Hoang" in the bottom-left corner.
+Song shapes was created by AlbusDHoang. Copyright © 2026 AlbusDHoang.
 
+## Licence and contributing
 
-Song shapes was created by AlbusDHoang. Copyright © 2026 AlbusDHoang. All rights reserved.
+Song shapes is open source under the [MIT licence](LICENSE): anyone may use, change and share it, as long as the copyright notice and licence stay with it. Bug reports and improvements are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md) for how to suggest a change.
