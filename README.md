@@ -35,6 +35,10 @@ no libraries; the only outside request is the Jost font from Google Fonts, with 
 
 While the microphone is on, Song shapes keeps the sound in the browser's memory (up to the last 5 minutes; nothing is uploaded). Tap Microphone again to stop, then tap Replay to hear it and watch the shape draw again in step with the sound. Save sound downloads that take as a WAV file.
 
+## Naming the work
+
+The big title over the shape is the name of the work. It starts as the file name, "Live" for the microphone, or the demo's name; tap it (or use Settings > Name of the work) to type your own. A name typed before you start a recording or open a file is kept for it. Saved pictures, clips and sound files use that name in their file names.
+
 ## Saving
 
 - **Picture**: PNG of the 3D view, caption and both strips.
@@ -77,6 +81,10 @@ that the app tracks on its own, so steady background noise is ignored.
 Song shapes is an installable web app. On iPhone, open the GitHub Pages link in Safari, tap Share, then Add to Home Screen. It then opens full screen from its own icon and works without a connection. On Android or a computer, Chrome shows an Install app button in the toolbar.
 
 Files: `manifest.webmanifest` (name, icons, colors), `sw.js` (saves the app for offline use) and `icons/`.
+
+## Runs on its own
+
+Song shapes is a plain web page: all sound analysis and drawing happen in your browser. It calls no AI service and needs no account, so hosting it on GitHub Pages costs nothing to run.
 
 ## Credit
 

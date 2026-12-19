@@ -32,7 +32,9 @@ h1 small{font-size:14px;color:var(--dim);font-weight:400;margin-left:6px}
 #stage{position:relative;flex:1 1 auto;min-height:160px}
 #c3d{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block}
 #c3d:active{cursor:grabbing}
-#caption{position:absolute;left:0;right:0;bottom:28px;text-align:center;font-weight:300;font-size:clamp(28px,6vw,52px);line-height:1.05;pointer-events:none;color:#f4f5f7;text-shadow:0 2px 14px rgba(0,0,0,.45);padding:0 16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#caption{position:absolute;left:50%;transform:translateX(-50%);bottom:28px;max-width:calc(100% - 32px);text-align:center;font-weight:300;font-size:clamp(28px,6vw,52px);line-height:1.05;color:#f4f5f7;text-shadow:0 2px 14px rgba(0,0,0,.45);padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:text;outline:none;border-radius:8px;-webkit-user-select:text;user-select:text}
+#caption:hover{background:rgba(255,255,255,.04)}#caption:focus{background:rgba(0,0,0,.35);text-overflow:clip;box-shadow:0 0 0 1px rgba(255,255,255,.25)}
+#caption:empty::before{content:'Tap to name this work';color:rgba(244,245,247,.45)}
 #hint{position:absolute;top:10px;right:16px;color:var(--dim);font-size:13px;pointer-events:none;text-align:right}
 #panels{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:6px 16px;height:clamp(110px,20vh,200px);flex:none;overflow:hidden;background:#121317;border-top:1px solid var(--line)}
 .pn{position:relative;display:flex;flex-direction:column;min-height:0;overflow:hidden}
@@ -73,11 +75,11 @@ nav .sp{flex:1}
   <div id="stage">
     <canvas id="c3d" aria-label="3D cloud of sound frames. Drag to turn, pinch or scroll to zoom, double-tap to reset."></canvas>
     <div id="hint">Drag to turn · pinch to zoom</div>
-    <div id="caption">Song thrush, demo</div>
+    <div id="caption" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-label="Name of this work (tap to change)" title="Tap to change the name">Song thrush, demo</div>
     <div id="toast" role="status"></div>
     <div id="settings" role="dialog" aria-label="Settings">
       <h2>Settings</h2>
-      <label>Caption <input type="text" id="capIn" value="Song thrush, demo" maxlength="60"></label>
+      <label>Name of the work <input type="text" id="capIn" value="Song thrush, demo" maxlength="60"></label>
       <label>Sound type
         <select id="range">
           <option value="bird">Bird song (0.5 to 10 kHz)</option>
@@ -202,7 +204,31 @@ $('labels').onchange = e => { showLabels = e.target.checked; };
 $('box').onchange = e => { showBox = e.target.checked; };
 $('fadeSel').onchange = e => { fadeSec = +e.target.value; };
 $('glow').onchange = e => { glowOn = e.target.checked; };
-$('capIn').oninput = e => { $('caption').textContent = e.target.value; };
+// ---------- name of the work ----------
+// A default name comes from the source (file name, "Live", the demo); anyone can type their own,
+// either on the big title or in Settings. A name typed before a new source starts is kept for it.
+let userNamed = false;
+function workName() { return $('caption').textContent.trim(); }
+function setName(n) { $('caption').textContent = n; $('capIn').value = n; }
+function defaultName(n) { if (userNamed) { userNamed = false; return; } setName(n); }
+$('capIn').oninput = e => { $('caption').textContent = e.target.value; userNamed = true; };
+{
+  const cap = $('caption');
+  if (cap.contentEditable !== 'plaintext-only') cap.contentEditable = 'true'; // older browsers
+  cap.addEventListener('input', () => {
+    let t = cap.textContent.replace(/\s+/g, ' ');
+    if (t.length > 60) { t = t.slice(0, 60); cap.textContent = t; }
+    $('capIn').value = t; userNamed = true;
+  });
+  cap.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); cap.blur(); } e.stopPropagation(); });
+  cap.addEventListener('paste', e => { e.preventDefault(); const t = (e.clipboardData || window.clipboardData).getData('text').replace(/\s+/g, ' ').slice(0, 60); document.execCommand('insertText', false, t); });
+  cap.addEventListener('focus', () => { const r = document.createRange(); r.selectNodeContents(cap); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); });
+  cap.addEventListener('blur', () => { cap.textContent = cap.textContent.trim(); $('capIn').value = cap.textContent; cap.scrollLeft = 0; });
+}
+function slugName() {
+  const s = workName().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  return s || 'song-shapes';
+}
 $('range').onchange = e => { [fmin, fmax] = RANGES[e.target.value]; buildBins(); restoreAll(); };
 const setPanel = $('settings');
 $('bSet').onclick = () => { const o = setPanel.classList.toggle('open'); $('bSet').setAttribute('aria-expanded', o); };
@@ -667,7 +693,7 @@ $('bDemo').onclick = async () => {
   await ensureCtx(); stopAll();
   if (!demoBuf || demoBuf.sampleRate !== ctx.sampleRate) demoBuf = await renderDemo(ctx.sampleRate);
   buf = demoBuf; bufName = 'demo song'; mode = 'demo';
-  clearAll(); $('capIn').value = 'Song thrush, demo'; $('caption').textContent = 'Song thrush, demo';
+  clearAll(); defaultName('Song thrush, demo');
   $('range').value = 'bird'; [fmin, fmax] = RANGES.bird; buildBins();
   playBuffer(0); $('bDemo').classList.add('on');
   setStatus('Playing the <b>demo song</b> (made in the browser, thrush-like)');
@@ -708,7 +734,7 @@ $('bMic').onclick = async () => {
   micNode = ctx.createMediaStreamSource(micStream); micNode.connect(analyser); if (recDest) micNode.connect(recDest);
   mode = 'mic'; playing = true; clearAll(); noiseFloor = -60; startMicTake();
   $('bMic').classList.add('on'); $('bPause').disabled = false;
-  if (!$('capIn').value || $('capIn').value === 'Song thrush, demo') { $('capIn').value = 'Live'; $('caption').textContent = 'Live'; }
+  defaultName('Live');
   setStatus('<b>Listening</b> to the microphone. Tap Microphone again to stop, then Replay to hear it.');
   micStream.getAudioTracks().forEach(t => { t.onended = () => { if (mode === 'mic') { toast('The microphone was switched off by the phone (a call or another app may have taken it).', 7000); $('bMic').onclick(); } }; });
   setTimeout(checkMicSignal, 1800, micStream, 0);
@@ -747,7 +773,7 @@ $('fileIn').onchange = async e => {
   } catch (err) { toast('That file could not be read as audio. MP3, M4A, WAV and AAC usually work.'); setStatus('Could not read that file.'); return; }
   bufName = file.name; mode = 'file'; clearAll();
   const nice = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
-  $('capIn').value = nice; $('caption').textContent = nice;
+  defaultName(nice);
   playBuffer(0);
   setStatus(`Playing <b>${esc(file.name)}</b>`);
 };
@@ -878,7 +904,7 @@ function composeFrame() {
   const g = comp.getContext('2d');
   g.drawImage(c3, 0, 0);
   // caption
-  const cap = $('caption').textContent;
+  const cap = workName();
   if (cap) {
     g.font = `300 ${Math.round(clamp(c3.width / DPR * 0.06, 28, 52) * DPR)}px Jost, system-ui, sans-serif`;
     g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = '#f4f5f7';
@@ -904,10 +930,10 @@ async function saveFile(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 const stamp = () => { const d = new Date(); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
-$('bSaveSnd').onclick = () => { if (micBuf) saveFile(wavBlob(micBuf), `song-shapes-mic-${stamp()}.wav`); else toast('Use the microphone first, then save the sound.'); };
+$('bSaveSnd').onclick = () => { if (micBuf) saveFile(wavBlob(micBuf), `${slugName()}-${stamp()}.wav`); else toast('Use the microphone first, then save the sound.'); };
 $('bShot').onclick = () => {
   const cv = composeFrame();
-  cv.toBlob(b => { if (b) saveFile(b, `song-shape-${stamp()}.png`); else toast('Could not make the picture.'); }, 'image/png');
+  cv.toBlob(b => { if (b) saveFile(b, `${slugName()}-${stamp()}.png`); else toast('Could not make the picture.'); }, 'image/png');
 };
 let recording = false, rec = null, chunks = [];
 $('bRec').onclick = async () => {
@@ -929,7 +955,7 @@ $('bRec').onclick = async () => {
     const type = rec.mimeType || mt || 'video/webm';
     const ext = type.includes('mp4') ? 'mp4' : 'webm';
     const blob = new Blob(chunks, { type });
-    if (blob.size) saveFile(blob, `song-shape-${stamp()}.${ext}`); else toast('The clip came out empty.');
+    if (blob.size) saveFile(blob, `${slugName()}-${stamp()}.${ext}`); else toast('The clip came out empty.');
   };
   rec.start(500); recording = true;
   $('bRec').textContent = 'Stop recording'; $('bRec').classList.add('rec');
